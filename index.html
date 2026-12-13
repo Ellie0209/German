@@ -154,9 +154,55 @@ function applyLanguage(){
  $("completedTopicsLabel").textContent=pageLang==="en"?"Topics completed":"완료 주제";
  applyImageStyle();
 }
-function state(){try{return JSON.parse(storeGet("deutschSpanishSystem","{}")||"{}")}catch{return{}}}
-function ls(){const s=state();return s[level]||{done:[],listen:0,record:0,grammar:0}}
-function save(x){const s=state();s[level]=x;storeSet("deutschSpanishSystem",JSON.stringify(s));stats()}
+const progressSnapshots = new WeakMap();
+function blankProgress(){return {done:[],listen:0,record:0,grammar:0}}
+function readProgress(){
+  const raw=window.localStorage.getItem("deutschSpanishSystem");
+  if(raw===null)return {};
+  const s=JSON.parse(raw);
+  if(!s || typeof s!=="object" || Array.isArray(s))throw Error("Invalid progress");
+  return s;
+}
+function levelProgress(s,lv){
+  if(!Object.prototype.hasOwnProperty.call(s,lv))return blankProgress();
+  const x=s[lv];
+  if(!x||typeof x!=="object"||!Array.isArray(x.done)||x.done.some(v=>typeof v!=="string")||["listen","record","grammar"].some(k=>!Number.isSafeInteger(x[k])||x[k]<0))throw Error("Invalid level progress");
+  return {...x,done:[...x.done]};
+}
+function progressStatus(failed){
+  let note=document.getElementById("progressStorageStatus");
+  if(!note){
+    note=document.createElement("div");note.id="progressStorageStatus";note.setAttribute("role","status");
+    note.style.cssText="position:sticky;top:0;z-index:1000;padding:10px;background:#fff1d6;color:#713f12;font-weight:600;text-align:center";
+    document.body.prepend(note);
+  }
+  note.hidden=!failed;
+  note.textContent=failed?(pageLang==="en"?"Progress not saved. Existing records were not overwritten. Check storage and try again.":"학습 기록을 저장하지 못했습니다. 기존 기록을 덮어쓰지 않았습니다. 저장 공간을 확인하고 다시 시도하세요."):"";
+}
+function ls(){
+  try{
+    const x=levelProgress(readProgress(),level);
+    progressSnapshots.set(x,{level,prior:{...x,done:[...x.done]}});
+    return x;
+  }catch{progressStatus(true);return blankProgress()}
+}
+function save(x){
+  const snapshot=progressSnapshots.get(x);
+  if(!snapshot){progressStatus(true);return false}
+  try{
+    const s=readProgress(),latest=levelProgress(s,snapshot.level),prior=snapshot.prior;
+    latest.done=[...new Set([...latest.done,...x.done.filter(k=>!prior.done.includes(k))])];
+    for(const k of ["listen","record","grammar"]){
+      const delta=x[k]-prior[k];
+      if(!Number.isSafeInteger(delta)||delta<0||!Number.isSafeInteger(latest[k]+delta))throw Error("Invalid counter");
+      latest[k]+=delta;
+    }
+    s[snapshot.level]=latest;
+    if(!storeSet("deutschSpanishSystem",JSON.stringify(s)))throw Error("Write failed");
+  }catch{progressStatus(true);return false}
+  progressSnapshots.delete(x);
+  progressStatus(false);stats();return true;
+}
 function info(){return DATA[level]}
 function topics(sec){return info().sections[sec]}
 function ti(sec,i){return IMAGE_SETS[imageStyle].topics[sec][i]}
@@ -230,6 +276,6 @@ if(b.dataset.imageStyle){
     }
   }
   return;
-}if(b.dataset.route)return route(b.dataset.route,b.dataset.sec);if(b.dataset.open){const [s,i]=b.dataset.open.split("|");return openLesson(s,Number(i))}if(b.hasAttribute("data-close"))return closeLesson();if(b.dataset.speak){speak(b.dataset.speak);const s=ls();s.listen++;save(s);return}const a=b.dataset.action;if(a==="listen"){speak(current.u[2],.9);const s=ls();s.listen++;save(s)}else if(a==="slow"){speak(current.u[2],.58);const s=ls();s.listen++;save(s)}else if(a==="record")await record();else if(a==="stop"){if(recorder&&recorder.state!=="inactive")recorder.stop();else $("feedback").textContent=pageLang==="en"?"No recording is currently in progress.":"현재 녹음 중이 아닙니다."}else if(a==="replay"){if(audioUrl)new Audio(audioUrl).play();else $("feedback").textContent=pageLang==="en"?"Record your voice first.":"먼저 녹음하세요."}else if(a==="grammar")grammarCheck();else if(a==="complete"){const s=ls();if(!s.done.includes(current.key))s.done.push(current.key);save(s);$("feedback").textContent=pageLang==="en"?"✅ Lesson completed.":"✅ 완료되었습니다."}});
+}if(b.dataset.route)return route(b.dataset.route,b.dataset.sec);if(b.dataset.open){const [s,i]=b.dataset.open.split("|");return openLesson(s,Number(i))}if(b.hasAttribute("data-close"))return closeLesson();if(b.dataset.speak){speak(b.dataset.speak);const s=ls();s.listen++;save(s);return}const a=b.dataset.action;if(a==="listen"){speak(current.u[2],.9);const s=ls();s.listen++;save(s)}else if(a==="slow"){speak(current.u[2],.58);const s=ls();s.listen++;save(s)}else if(a==="record")await record();else if(a==="stop"){if(recorder&&recorder.state!=="inactive")recorder.stop();else $("feedback").textContent=pageLang==="en"?"No recording is currently in progress.":"현재 녹음 중이 아닙니다."}else if(a==="replay"){if(audioUrl)new Audio(audioUrl).play();else $("feedback").textContent=pageLang==="en"?"Record your voice first.":"먼저 녹음하세요."}else if(a==="grammar")grammarCheck();else if(a==="complete"){const s=ls();if(!s.done.includes(current.key))s.done.push(current.key);const saved=save(s);$("feedback").textContent=saved?(pageLang==="en"?"✅ Lesson completed.":"✅ 완료되었습니다."):(pageLang==="en"?"Completion not saved. Please retry.":"완료 기록이 저장되지 않았습니다. 다시 시도하세요.")}});
 $("level").addEventListener("change",e=>{level=e.target.value;storeSet("deutschLevel",level);showHome()});$("modal").addEventListener("click",e=>{if(e.target===$("modal"))closeLesson()});applyImageStyle();applyLanguage();showHome();
 </script></body></html>
