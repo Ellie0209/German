@@ -136,7 +136,8 @@ const PDFS={"A1":"Deutsch_A1_Goal_Topic_Textbook.pdf","A2":"Deutsch_A2_Goal_Topi
 function storeGet(key,fallback){try{const v=window.localStorage.getItem(key);return v===null?fallback:v}catch{return fallback}}
 function storeSet(key,value){try{window.localStorage.setItem(key,value);return true}catch{return false}}
 function storeRemove(key){try{window.localStorage.removeItem(key);return true}catch{return false}}
-let level=storeGet("deutschLevel","A1"),imageStyle=storeGet("deutschImageStyle","character"),pageLang=storeGet("deutschPageLang","ko"),current=null,recorder=null,stream=null,chunks=[],audioUrl="";
+let level=storeGet("deutschLevel","A1"),imageStyle=storeGet("deutschImageStyle","character"),pageLang=storeGet("deutschPageLang","ko"),current=null;
+let recordingSession=null,audioUrl="",replayAudio=null;
 const $=id=>document.getElementById(id);
 const I18N={"ko":{"nav.home":"홈","nav.foundationSub":"기초 독일어","nav.immigrationSub":"이민 · 정착","nav.studySub":"학업 · 대학생활","nav.businessSub":"취업 · 비즈니스","nav.lifeSub":"실생활 독일어","nav.reviewSub":"복습 · 테스트","nav.progressSub":"학습 진도","nav.vocabSub":"단어장","nav.survivalSub":"생활 회화","nav.textbookSub":"교재 다운로드","top.subtitle":"오늘도 독일어를 배우기 좋은 날이에요.","hero.title":"다시 오신 것을 환영해요!","hero.subtitle":"독일어 여정이 여기서 시작됩니다.","hero.start":"학습 시작하기 →","home.goalTitle":"목적별 학습 시작하기","home.goalSubtitle":"독일 생활 목표에 맞는 카테고리를 선택하세요.","home.allLessons":"전체 레슨 보기 →","card.immigrationTitle":"이민 · 정착","card.studyTitle":"학업 · 대학생활","card.businessTitle":"취업 · 비즈니스","card.lifeTitle":"실생활 독일어","home.recommended":"오늘의 추천 학습","home.progressTitle":"나의 학습 진도","lesson.coreExpression":"핵심 표현","lesson.writingLab":"Writing Lab","lesson.writingPlaceholder":"독일어 문장을 작성하세요.","lesson.grammarCheck":"문법 체크","lesson.complete":"✓ 완료"},"en":{"nav.home":"Home","nav.foundationSub":"German foundations","nav.immigrationSub":"Immigration · Settlement","nav.studySub":"Study · University Life","nav.businessSub":"Career · Business","nav.lifeSub":"Everyday German","nav.reviewSub":"Review · Tests","nav.progressSub":"Learning Progress","nav.vocabSub":"Vocabulary","nav.survivalSub":"Survival Phrases","nav.textbookSub":"Download Textbook","top.subtitle":"Today is a great day to learn German.","hero.title":"Welcome back!","hero.subtitle":"Your German journey starts here.","hero.start":"Start learning →","home.goalTitle":"Start by learning goal","home.goalSubtitle":"Choose a category that matches your life in Germany.","home.allLessons":"View all lessons →","card.immigrationTitle":"Immigration · Settlement","card.studyTitle":"Study · University Life","card.businessTitle":"Career · Business","card.lifeTitle":"Everyday German","home.recommended":"Recommended lesson for you","home.progressTitle":"Your learning progress","lesson.coreExpression":"Core Expression","lesson.writingLab":"Writing Lab","lesson.writingPlaceholder":"Write your German sentences here.","lesson.grammarCheck":"Check Grammar","lesson.complete":"✓ Complete"}};
 function applyLanguage(){
@@ -246,11 +247,132 @@ function teacherTest(){
  const items=Object.entries(info().sections).flatMap(([sec,ts])=>ts.map((u,i)=>({sec,i,u}))).slice(0,10);
  $("home").classList.add("hidden");$("page").classList.remove("hidden");
  $("page").innerHTML=`<div class="page-title"><h1>${level} · ${pageLang==="en"?"Checkpoint":"레벨 체크"}</h1><button class="ghost" data-route="home">${pageLang==="en"?"← Home":"← 홈"}</button></div><section class="panel">${items.map((x,n)=>`<label class="list" style="display:block"><input type="checkbox"> <b>${n+1}. ${x.u[0]}</b><p>${x.u[2]}</p></label>`).join("")}</section>`}
-function route(r,s){if(r==="home")showHome();else if(r==="curriculum")curriculum();else if(r==="section")section(s);else if(r==="all")all();else if(r==="review")teacherTest();else if(r==="progress")progress();else if(r==="vocab")vocab();else if(r==="survival")survival();else if(r==="textbooks")textbooks()}
-function openLesson(sec,i){const u=topics(sec)[i];current={sec,i,u,key:sec+"|"+i};$("lessonImg").src=ti(sec,i);$("lessonSec").textContent=level+" · "+sec;$("lessonTitle").textContent=u[0];$("lessonDesc").textContent=topicDescription(u,sec);$("expr").textContent=u[2];$("writing").value="";$("feedback").textContent=pageLang==="en"?"Start your lesson.":"학습을 시작하세요.";$("modal").classList.add("show")}
-function closeLesson(){$("modal").classList.remove("show");try{if(recorder&&recorder.state!=="inactive")recorder.stop()}catch{}}
-function speak(t,rate=.9){if(!("speechSynthesis" in window))return $("feedback").textContent="이 브라우저는 음성 기능을 지원하지 않습니다.";const u=new SpeechSynthesisUtterance(t);u.lang="de-DE";u.rate=rate;const vs=speechSynthesis.getVoices();const v=vs.find(x=>x.lang==="de-DE")||vs.find(x=>x.lang&&x.lang.startsWith("de"));if(v)u.voice=v;speechSynthesis.cancel();speechSynthesis.speak(u)}
-async function record(){if(!navigator.mediaDevices?.getUserMedia||typeof MediaRecorder==="undefined")return $("feedback").textContent="이 브라우저는 녹음을 지원하지 않습니다.";try{stream=await navigator.mediaDevices.getUserMedia({audio:true});chunks=[];recorder=new MediaRecorder(stream);recorder.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};recorder.onstop=()=>{audioUrl=URL.createObjectURL(new Blob(chunks,{type:recorder.mimeType||"audio/webm"}));stream.getTracks().forEach(t=>t.stop());const s=ls();s.record++;save(s);$("feedback").textContent="녹음 완료. Replay로 확인하세요."};recorder.start();$("feedback").textContent="Recording..."}catch{$("feedback").textContent="마이크 권한을 허용하세요. HTTPS 배포 주소에서 사용하세요."}}
+function route(r,s){if(lessonIsOpen()||recordingSession||audioUrl||replayAudio)closeLesson();if(r==="home")showHome();else if(r==="curriculum")curriculum();else if(r==="section")section(s);else if(r==="all")all();else if(r==="review")teacherTest();else if(r==="progress")progress();else if(r==="vocab")vocab();else if(r==="survival")survival();else if(r==="textbooks")textbooks()}
+function openLesson(sec,i){closeLesson();const u=topics(sec)[i];current={sec,i,u,key:sec+"|"+i};$("lessonImg").src=ti(sec,i);$("lessonSec").textContent=level+" · "+sec;$("lessonTitle").textContent=u[0];$("lessonDesc").textContent=topicDescription(u,sec);$("expr").textContent=u[2];$("writing").value="";$("feedback").textContent=pageLang==="en"?"Start your lesson.":"학습을 시작하세요.";$("modal").classList.add("show")}
+function recordingMessage(ko,en){$("feedback").textContent=pageLang==="en"?en:ko}
+function lessonIsOpen(){return !!current && $("modal").classList.contains("show")}
+function isCurrentRecording(session){return recordingSession===session && current===session.lesson && level===session.level && lessonIsOpen()}
+function releaseMic(session){
+  const mic=session.stream;session.stream=null;
+  if(mic)for(const track of mic.getTracks()){try{track.stop()}catch{}}
+}
+function disposeRecorder(session){
+  const r=session.recorder;session.recorder=null;
+  if(r){r.ondataavailable=null;r.onstop=null;r.onerror=null;
+    try{if(r.state!=="inactive")r.stop()}catch{}
+  }
+  releaseMic(session);session.chunks.length=0;
+}
+function disposeReplay(player){
+  if(!player)return;
+  player.onended=null;player.onerror=null;
+  try{player.pause()}catch{}
+  try{player.removeAttribute("src");player.load()}catch{}
+}
+function stopReplay(){const player=replayAudio;replayAudio=null;disposeReplay(player)}
+function releaseAudioUrl(){
+  stopReplay();const url=audioUrl;audioUrl="";
+  if(url)try{URL.revokeObjectURL(url)}catch{}
+}
+function cancelSpeech(){try{window.speechSynthesis?.cancel()}catch{}}
+function closeLesson(){
+  $("modal").classList.remove("show");current=null;
+  const session=recordingSession;recordingSession=null;
+  if(session)disposeRecorder(session);
+  releaseAudioUrl();cancelSpeech();
+}
+function speak(t,rate=.9){if(recordingSession)return;stopReplay();if(!("speechSynthesis" in window))return $("feedback").textContent="이 브라우저는 음성 기능을 지원하지 않습니다.";const u=new SpeechSynthesisUtterance(t);u.lang="de-DE";u.rate=rate;const vs=speechSynthesis.getVoices();const v=vs.find(x=>x.lang==="de-DE")||vs.find(x=>x.lang&&x.lang.startsWith("de"));if(v)u.voice=v;speechSynthesis.cancel();speechSynthesis.speak(u)}
+function failRecording(session,ko,en){
+  const active=isCurrentRecording(session);
+  if(recordingSession===session)recordingSession=null;
+  disposeRecorder(session);
+  if(active)recordingMessage(ko,en);
+}
+async function record(){
+  if(!lessonIsOpen())return;
+  if(recordingSession){recordingMessage("이미 녹음 중이거나 마이크 권한을 요청하고 있습니다.","Recording or microphone request already in progress.");return;}
+  if(!navigator.mediaDevices?.getUserMedia||typeof MediaRecorder==="undefined"){
+    recordingMessage("이 브라우저는 녹음을 지원하지 않습니다.","Recording is not supported in this browser.");return;
+  }
+  stopReplay();cancelSpeech();
+  const session={lesson:current,level,stream:null,recorder:null,chunks:[],phase:"requesting",explicitStop:false};
+  recordingSession=session;
+  recordingMessage("마이크 권한을 확인하고 있습니다.","Requesting microphone access...");
+  try{
+    session.stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    // A permission prompt cannot reliably be aborted; release any late stream.
+    if(!isCurrentRecording(session)){disposeRecorder(session);return;}
+    const r=new MediaRecorder(session.stream);session.recorder=r;
+    r.ondataavailable=e=>{if(isCurrentRecording(session)&&e.data?.size)session.chunks.push(e.data)};
+    r.onerror=()=>failRecording(session,"녹음 오류가 발생했습니다. 다시 시도하세요.","Recording failed. Please try again.");
+    r.onstop=()=>finishRecording(session,r);
+    r.start();session.phase="recording";
+    recordingMessage("녹음 중… Stop을 눌러 종료하세요.","Recording... Press Stop to finish.");
+  }catch{
+    failRecording(session,"마이크 권한 또는 녹음 초기화에 실패했습니다. HTTPS 주소와 권한을 확인하세요.","Microphone access or recording setup failed. Check HTTPS and permissions.");
+  }
+}
+function finishRecording(session,r){
+  const active=isCurrentRecording(session);
+  if(recordingSession===session)recordingSession=null;
+  const shouldSave=active && session.explicitStop;
+  // Copy chunks before cleanup; do not refer to another session's recorder.
+  const parts=session.chunks.slice();disposeRecorder(session);
+  if(!active)return;
+  if(!shouldSave){recordingMessage("녹음이 중단되었습니다. 다시 시도하세요.","Recording was interrupted. Please try again.");return;}
+  if(!parts.length){recordingMessage("녹음된 음원이 없습니다. 다시 시도하세요.","No audio was captured. Please try again.");return;}
+  let nextUrl;
+  try{
+    const blob=new Blob(parts,{type:r.mimeType||parts[0].type||""});
+    if(!blob.size)throw Error("Empty recording");
+    nextUrl=URL.createObjectURL(blob);
+  }catch{recordingMessage("녹음 음원을 만들지 못했습니다.","Could not prepare the recording.");return;}
+  releaseAudioUrl();audioUrl=nextUrl;
+  // The active-lesson guard prevents recording into a different CEFR level.
+  const s=ls();s.record++;const saved=save(s);
+  if(saved)recordingMessage("녹음 완료. Replay로 확인하세요.","Recording complete. Select Replay to listen.");
+  else recordingMessage("녹음은 재생할 수 있지만 학습 기록은 저장되지 않았습니다.","Audio is available, but progress was not saved.");
+}
+function stopRecording(){
+  const session=recordingSession;
+  if(!session){recordingMessage("현재 녹음 중이 아닙니다.","No recording is currently in progress.");return;}
+  if(session.phase==="requesting"){
+    recordingSession=null;disposeRecorder(session);
+    recordingMessage("마이크 권한 요청을 취소했습니다.","Microphone request cancelled.");return;
+  }
+  if(session.phase==="stopping")return;
+  session.phase="stopping";session.explicitStop=true;
+  try{
+    if(!session.recorder||session.recorder.state==="inactive")throw Error("Inactive recorder");
+    session.recorder.stop();
+    // Stop releases the recorder's final buffered data asynchronously.
+    // Releasing tracks now also avoids relying on that event for mic cleanup.
+    releaseMic(session);
+    if(isCurrentRecording(session))recordingMessage("녹음을 마무리하고 있습니다.","Finalizing recording...");
+  }catch{failRecording(session,"녹음 종료에 실패했습니다. 다시 시도하세요.","Could not stop recording. Please try again.");}
+}
+async function replayRecording(){
+  if(!lessonIsOpen())return;
+  if(recordingSession){recordingMessage("녹음을 먼저 종료하세요.","Finish recording first.");return;}
+  if(!audioUrl){recordingMessage("먼저 녹음하세요.","Record your voice first.");return;}
+  stopReplay();cancelSpeech();
+  let player;
+  const fail=()=>{
+    if(replayAudio!==player)return;
+    stopReplay();
+    if(lessonIsOpen())recordingMessage("재생하지 못했습니다. Replay를 다시 눌러 주세요.","Playback failed. Select Replay to retry.");
+  };
+  try{
+    player=new Audio(audioUrl);replayAudio=player;
+    player.onended=()=>{if(replayAudio===player)stopReplay()};
+    player.onerror=fail;
+    await player.play();
+    if(replayAudio!==player)disposeReplay(player);
+  }catch{
+    if(player)fail();
+    else if(lessonIsOpen())recordingMessage("재생할 수 없습니다.","Playback is unavailable.");
+  }
+}
 function grammarCheck(){let t=$("writing").value.trim();if(!t)return $("feedback").textContent=pageLang==="en"?"Write a German sentence first.":"독일어 문장을 입력하세요.";const notes=[];if(t[0]===t[0].toLowerCase()){t=t[0].toUpperCase()+t.slice(1);notes.push(pageLang==="en"?"Start the sentence with a capital letter.":"문장은 대문자로 시작합니다.")}if(/\bweil\b/i.test(t)){if(!/,\s*weil/i.test(t)){t=t.replace(/\s+weil\s+/i,", weil ");notes.push(pageLang==="en"?"Use a comma before a weil-clause.":"weil절 앞에 쉼표를 사용합니다.")}notes.push(pageLang==="en"?"Check that the conjugated verb is at the end of the weil-clause.":"weil 종속절에서는 활용 동사가 마지막에 오는지 확인하세요.")}if(/\bdass\b/i.test(t))notes.push(pageLang==="en"?"Check verb-final word order in the dass-clause.":"dass절에서 동사 후치 어순을 확인하세요.");if(!/[.!?]$/.test(t))notes.push(pageLang==="en"?"Add appropriate final punctuation.":"문장 끝 문장부호를 확인하세요.");$("feedback").textContent=(pageLang==="en"?"Suggested sentence:\n":"추천 문장:\n")+t+"\n\n"+(pageLang==="en"?"Teacher notes:\n":"교사 피드백:\n")+(notes.length?"• "+notes.join("\n• "):(pageLang==="en"?"No obvious issue found by the built-in checker. Review articles, case, verb position and word choice.":"내장 검사에서 뚜렷한 오류를 찾지 못했습니다. 관사·격·동사 위치·어휘 선택을 다시 확인하세요."));const st=ls();st.grammar++;save(st)}
 document.addEventListener("click",async e=>{const b=e.target.closest("button");if(!b)return;
 if(b.dataset.pageLang){
@@ -276,6 +398,6 @@ if(b.dataset.imageStyle){
     }
   }
   return;
-}if(b.dataset.route)return route(b.dataset.route,b.dataset.sec);if(b.dataset.open){const [s,i]=b.dataset.open.split("|");return openLesson(s,Number(i))}if(b.hasAttribute("data-close"))return closeLesson();if(b.dataset.speak){speak(b.dataset.speak);const s=ls();s.listen++;save(s);return}const a=b.dataset.action;if(a==="listen"){speak(current.u[2],.9);const s=ls();s.listen++;save(s)}else if(a==="slow"){speak(current.u[2],.58);const s=ls();s.listen++;save(s)}else if(a==="record")await record();else if(a==="stop"){if(recorder&&recorder.state!=="inactive")recorder.stop();else $("feedback").textContent=pageLang==="en"?"No recording is currently in progress.":"현재 녹음 중이 아닙니다."}else if(a==="replay"){if(audioUrl)new Audio(audioUrl).play();else $("feedback").textContent=pageLang==="en"?"Record your voice first.":"먼저 녹음하세요."}else if(a==="grammar")grammarCheck();else if(a==="complete"){const s=ls();if(!s.done.includes(current.key))s.done.push(current.key);const saved=save(s);$("feedback").textContent=saved?(pageLang==="en"?"✅ Lesson completed.":"✅ 완료되었습니다."):(pageLang==="en"?"Completion not saved. Please retry.":"완료 기록이 저장되지 않았습니다. 다시 시도하세요.")}});
-$("level").addEventListener("change",e=>{level=e.target.value;storeSet("deutschLevel",level);showHome()});$("modal").addEventListener("click",e=>{if(e.target===$("modal"))closeLesson()});applyImageStyle();applyLanguage();showHome();
+}if(b.dataset.route)return route(b.dataset.route,b.dataset.sec);if(b.dataset.open){const [s,i]=b.dataset.open.split("|");return openLesson(s,Number(i))}if(b.hasAttribute("data-close"))return closeLesson();if(b.dataset.speak){if(recordingSession)return;speak(b.dataset.speak);const s=ls();s.listen++;save(s);return}const a=b.dataset.action;if(recordingSession&&(a==="listen"||a==="slow")){recordingMessage("녹음을 먼저 종료하세요.","Finish recording first.");return;}if(a==="listen"){speak(current.u[2],.9);const s=ls();s.listen++;save(s)}else if(a==="slow"){speak(current.u[2],.58);const s=ls();s.listen++;save(s)}else if(a==="record")await record();else if(a==="stop")stopRecording();else if(a==="replay")await replayRecording();else if(a==="grammar")grammarCheck();else if(a==="complete"){const s=ls();if(!s.done.includes(current.key))s.done.push(current.key);const saved=save(s);$("feedback").textContent=saved?(pageLang==="en"?"✅ Lesson completed.":"✅ 완료되었습니다."):(pageLang==="en"?"Completion not saved. Please retry.":"완료 기록이 저장되지 않았습니다. 다시 시도하세요.")}});
+$("level").addEventListener("change",e=>{closeLesson();level=e.target.value;storeSet("deutschLevel",level);showHome()});$("modal").addEventListener("click",e=>{if(e.target===$("modal"))closeLesson()});window.addEventListener("pagehide",closeLesson);applyImageStyle();applyLanguage();showHome();
 </script></body></html>
